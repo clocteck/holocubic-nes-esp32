@@ -200,3 +200,5 @@ host.display.start_write / push_image_dma / end_write
 ```
 
 这样 NES 画面可以走 TFT_eSPI 风格的双缓冲 DMA 分块提交，减少同步推屏开销。
+
+设备资料：[HoloCubic 平台介绍](https://clocteck.com/pages/holocubic) · [ClocTeck 官网](https://clocteck.com/)

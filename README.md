@@ -4,6 +4,8 @@
 只能在Clocteck Holocubic 设备上运行，可以参考视频 https://www.bilibili.com/video/BV1Jv5v6TED9。
 
 
+设备资料：[HoloCubic 平台介绍](https://clocteck.com/pages/holocubic) · [ClocTeck 官网](https://clocteck.com/)
+
 ## 特性
 
 - 以 `module_host_api_v1` 作为唯一宿主 ABI。

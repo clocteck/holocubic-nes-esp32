@@ -1,3 +1,4 @@
+-- [HoloCubic platform](https://clocteck.com/pages/holocubic) | [ClocTeck website](https://clocteck.com/)
 if _G.NES_GAME_APP and _G.NES_GAME_APP.shutdown then
   pcall(function()
     _G.NES_GAME_APP.shutdown()
