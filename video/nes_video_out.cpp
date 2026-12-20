@@ -54,7 +54,7 @@ void NesVideoOut::setFailure(const char *text)
     m_last_error[i] = '\0';
 }
 
-bool NesVideoOut::hasTftStreamApi(const module_host_api_v1 *host) const
+bool NesVideoOut::hasTftStreamApi(const module_host_api_v2 *host) const
 {
     if (!host)
     {
@@ -68,7 +68,7 @@ bool NesVideoOut::hasTftStreamApi(const module_host_api_v1 *host) const
            host->display.endWrite;
 }
 
-bool NesVideoOut::allocDmaBuffers(const module_host_api_v1 *host, String *err)
+bool NesVideoOut::allocDmaBuffers(const module_host_api_v2 *host, String *err)
 {
     if (!host || !host->heap.malloc)
     {
@@ -107,7 +107,7 @@ bool NesVideoOut::allocDmaBuffers(const module_host_api_v1 *host, String *err)
     return true;
 }
 
-void NesVideoOut::freeDmaBuffers(const module_host_api_v1 *host)
+void NesVideoOut::freeDmaBuffers(const module_host_api_v2 *host)
 {
     for (uint8_t i = 0; i < kDmaSlotCount; ++i)
     {
@@ -122,7 +122,7 @@ void NesVideoOut::freeDmaBuffers(const module_host_api_v1 *host)
 
 bool NesVideoOut::startWrite(String *err)
 {
-    const module_host_api_v1 *host = nes_port_host();
+    const module_host_api_v2 *host = nes_port_host();
     if (m_stream_active)
     {
         return true;
@@ -155,7 +155,7 @@ bool NesVideoOut::pushPixelsDMA(const module_display_chunk_t *chunk,
                                 uint16_t row_count,
                                 String *err)
 {
-    const module_host_api_v1 *host = nes_port_host();
+    const module_host_api_v2 *host = nes_port_host();
     if (!m_surface || !host || !chunk || !chunk->pixels)
     {
         setError(err, "display push without pixels");
@@ -188,7 +188,7 @@ bool NesVideoOut::pushPixelsDMA(const module_display_chunk_t *chunk,
 
 bool NesVideoOut::dmaWait(String *err)
 {
-    const module_host_api_v1 *host = nes_port_host();
+    const module_host_api_v2 *host = nes_port_host();
     if (!m_stream_active)
     {
         m_stream_queued = 0;
@@ -223,7 +223,7 @@ bool NesVideoOut::begin(const nes::VideoSpec &spec,
     (void)task_core;
     (void)task_priority;
 
-    const module_host_api_v1 *host = nes_port_host();
+    const module_host_api_v2 *host = nes_port_host();
     if (!host || !host->display.acquire)
     {
         setError(err, "display api unavailable");
@@ -277,7 +277,7 @@ bool NesVideoOut::begin(const nes::VideoSpec &spec,
 
 void NesVideoOut::end()
 {
-    const module_host_api_v1 *host = nes_port_host();
+    const module_host_api_v2 *host = nes_port_host();
     (void)dmaWait(nullptr);
     if (m_surface && host && host->display.release)
     {

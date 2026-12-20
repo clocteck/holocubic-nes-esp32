@@ -51,9 +51,9 @@ private:
 
     void setError(String *err, const char *text);
     void setFailure(const char *text);
-    bool hasTftStreamApi(const module_host_api_v1 *host) const;
-    bool allocDmaBuffers(const module_host_api_v1 *host, String *err);
-    void freeDmaBuffers(const module_host_api_v1 *host);
+    bool hasTftStreamApi(const module_host_api_v2 *host) const;
+    bool allocDmaBuffers(const module_host_api_v2 *host, String *err);
+    void freeDmaBuffers(const module_host_api_v2 *host);
     bool startWrite(String *err = nullptr);
     bool pushPixelsDMA(const module_display_chunk_t *chunk,
                        uint16_t row_count,

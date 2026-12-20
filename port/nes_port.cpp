@@ -2,7 +2,7 @@
 
 #include <stdarg.h>
 
-static const module_host_api_v1 *s_host = nullptr;
+static const module_host_api_v2 *s_host = nullptr;
 
 static size_t cstr_len(const char *text)
 {
@@ -67,12 +67,12 @@ static size_t int_to_text(long value, char *out, size_t out_size)
     return uint_to_text((unsigned long)value, out, out_size);
 }
 
-extern "C" void nes_port_set_host(const module_host_api_v1 *host)
+extern "C" void nes_port_set_host(const module_host_api_v2 *host)
 {
     s_host = host;
 }
 
-extern "C" const module_host_api_v1 *nes_port_host(void)
+extern "C" const module_host_api_v2 *nes_port_host(void)
 {
     return s_host;
 }

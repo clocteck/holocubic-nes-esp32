@@ -63,7 +63,7 @@ typedef struct nes_core_status_t {
     char last_error[96];
 } nes_core_status_t;
 
-void *nes_core_create(const module_host_api_v1 *host);
+void *nes_core_create(const module_host_api_v2 *host);
 void nes_core_destroy(void *runtime);
 int nes_core_start(void *runtime, const char *rom_path, const nes_core_options_t *options, char *err, size_t err_size);
 int nes_core_stop(void *runtime, uint32_t timeout_ms, int force, char *err, size_t err_size);

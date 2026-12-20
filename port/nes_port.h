@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-void nes_port_set_host(const module_host_api_v1 *host);
-const module_host_api_v1 *nes_port_host(void);
+void nes_port_set_host(const module_host_api_v2 *host);
+const module_host_api_v2 *nes_port_host(void);
 void *nes_port_malloc(size_t size, uint32_t caps);
 void *nes_port_calloc(size_t count, size_t size, uint32_t caps);
 void nes_port_free(void *ptr);

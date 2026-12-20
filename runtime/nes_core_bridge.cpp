@@ -75,7 +75,7 @@ static bool ptr_in_psram(const void *ptr)
 class NesCoreRuntime
 {
 public:
-    explicit NesCoreRuntime(const module_host_api_v1 *host)
+    explicit NesCoreRuntime(const module_host_api_v2 *host)
         : m_host(host)
     {
         nes_port_set_host(host);
@@ -834,7 +834,7 @@ private:
         }
     }
 
-    const module_host_api_v1 *m_host = nullptr;
+    const module_host_api_v2 *m_host = nullptr;
     nes_core_options_t m_options = {};
     char m_rom_path[MODULE_PATH_MAX] = {};
     char m_last_error[96] = {};
@@ -876,7 +876,7 @@ private:
 
 } // namespace
 
-extern "C" void *nes_core_create(const module_host_api_v1 *host)
+extern "C" void *nes_core_create(const module_host_api_v2 *host)
 {
     nes_port_set_host(host);
     return new NesCoreRuntime(host);

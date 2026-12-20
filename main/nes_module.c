@@ -111,13 +111,14 @@ typedef struct nes_session_t {
 } nes_session_t;
 
 struct nes_module_instance_t {
-    const module_host_api_v1 *host;
+    const module_host_api_v2 *host;
     uint32_t created_ms;
     char path[MODULE_PATH_MAX];
     nes_session_t session;
 };
 
-static const module_host_api_v1 *s_host = NULL;
+static module_host_api_v2 s_resolved_host;
+static const module_host_api_v2 *s_host = NULL;
 
 static const module_manifest_t s_manifest = {
     MODULE_MANIFEST_MAGIC,
@@ -127,64 +128,8 @@ static const module_manifest_t s_manifest = {
     NES_VERSION,
     "NES dynamic module MVP",
     0,
-    MODULE_ABI_VERSION,
+    MODULE_BOOTSTRAP_ABI_VERSION,
 };
-
-static int host_abi_is_compatible(const module_host_api_v1 *host)
-{
-    const uint32_t module_major = MODULE_ABI_VERSION & 0xFFFF0000u;
-    if (!host) {
-        return 0;
-    }
-    if ((host->abi_version & 0xFFFF0000u) != module_major) {
-        return 0;
-    }
-    return host->abi_version >= MODULE_ABI_VERSION;
-}
-
-static void append_text(char *dst, size_t dst_size, size_t *pos, const char *text)
-{
-    if (!dst || dst_size == 0 || !pos || !text) {
-        return;
-    }
-    while (*text && *pos + 1 < dst_size) {
-        dst[*pos] = *text;
-        *pos = *pos + 1;
-        ++text;
-    }
-    dst[*pos] = '\0';
-}
-
-static void append_hex32(char *dst, size_t dst_size, size_t *pos, uint32_t value)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    int shift;
-    append_text(dst, dst_size, pos, "0x");
-    for (shift = 28; shift >= 0; shift -= 4) {
-        if (!dst || !pos || *pos + 1 >= dst_size) {
-            return;
-        }
-        dst[*pos] = hex[(value >> shift) & 0x0Fu];
-        *pos = *pos + 1;
-        dst[*pos] = '\0';
-    }
-}
-
-static void log_host_abi_mismatch(const module_host_api_v1 *host)
-{
-    const size_t serial_end = offsetof(module_host_api_v1, serial) + sizeof(host->serial);
-    char msg[96];
-    size_t pos = 0;
-    if (!host || host->size < serial_end || !host->serial.println) {
-        return;
-    }
-    msg[0] = '\0';
-    append_text(msg, sizeof(msg), &pos, "[nes.so] ABI mismatch host=");
-    append_hex32(msg, sizeof(msg), &pos, host->abi_version);
-    append_text(msg, sizeof(msg), &pos, " module=");
-    append_hex32(msg, sizeof(msg), &pos, MODULE_ABI_VERSION);
-    host->serial.println(msg);
-}
 
 /**
  * @brief Copy a C string into a fixed buffer.
@@ -220,7 +165,7 @@ static void set_error(nes_session_t *session, const char *err)
 /**
  * @brief Return the host API from a session or the global fallback.
  */
-static const module_host_api_v1 *session_host(nes_session_t *session)
+static const module_host_api_v2 *session_host(nes_session_t *session)
 {
     if (session && session->owner && session->owner->host) {
         return session->owner->host;
@@ -231,7 +176,7 @@ static const module_host_api_v1 *session_host(nes_session_t *session)
 /**
  * @brief Push `nil, err` in NodeMCU-style result form.
  */
-static int push_error(lua_State *L, const module_host_api_v1 *host, const char *err)
+static int push_error(lua_State *L, const module_host_api_v2 *host, const char *err)
 {
     if (!host) {
         return 0;
@@ -244,7 +189,7 @@ static int push_error(lua_State *L, const module_host_api_v1 *host, const char *
 /**
  * @brief Push boolean true in NodeMCU-style success form.
  */
-static int push_true(lua_State *L, const module_host_api_v1 *host)
+static int push_true(lua_State *L, const module_host_api_v2 *host)
 {
     host->lua.pushboolean(L, 1);
     return 1;
@@ -253,7 +198,7 @@ static int push_true(lua_State *L, const module_host_api_v1 *host)
 /**
  * @brief Set a string field in the Lua table at the top of the stack.
  */
-static void set_string_field(lua_State *L, const module_host_api_v1 *host, const char *key, const char *value)
+static void set_string_field(lua_State *L, const module_host_api_v2 *host, const char *key, const char *value)
 {
     host->lua.pushstring(L, value ? value : "");
     host->lua.setfield(L, -2, key);
@@ -262,7 +207,7 @@ static void set_string_field(lua_State *L, const module_host_api_v1 *host, const
 /**
  * @brief Set an integer field in the Lua table at the top of the stack.
  */
-static void set_integer_field(lua_State *L, const module_host_api_v1 *host, const char *key, int64_t value)
+static void set_integer_field(lua_State *L, const module_host_api_v2 *host, const char *key, int64_t value)
 {
     host->lua.pushinteger(L, value);
     host->lua.setfield(L, -2, key);
@@ -271,7 +216,7 @@ static void set_integer_field(lua_State *L, const module_host_api_v1 *host, cons
 /**
  * @brief Set a boolean field in the Lua table at the top of the stack.
  */
-static void set_boolean_field(lua_State *L, const module_host_api_v1 *host, const char *key, int value)
+static void set_boolean_field(lua_State *L, const module_host_api_v2 *host, const char *key, int value)
 {
     host->lua.pushboolean(L, value ? 1 : 0);
     host->lua.setfield(L, -2, key);
@@ -281,7 +226,7 @@ static void set_boolean_field(lua_State *L, const module_host_api_v1 *host, cons
  * @brief Attach a C closure with one lightuserdata upvalue.
  */
 static void set_closure_field(lua_State *L,
-                              const module_host_api_v1 *host,
+                              const module_host_api_v2 *host,
                               const char *key,
                               module_lua_cfunction_t fn,
                               void *upvalue)
@@ -379,7 +324,7 @@ static void session_release_runtime(nes_session_t *session);
 /**
  * @brief Read exactly len bytes from a host file handle.
  */
-static int read_exact(const module_host_api_v1 *host, void *file, void *buf, size_t len)
+static int read_exact(const module_host_api_v2 *host, void *file, void *buf, size_t len)
 {
     uint8_t *dst = (uint8_t *)buf;
     size_t total = 0;
@@ -397,7 +342,7 @@ static int read_exact(const module_host_api_v1 *host, void *file, void *buf, siz
 /**
  * @brief Parse an iNES header from SD without keeping the ROM file open.
  */
-static int parse_rom_header(const module_host_api_v1 *host,
+static int parse_rom_header(const module_host_api_v2 *host,
                             const char *path,
                             nes_rom_info_t *out,
                             char *err,
@@ -487,7 +432,7 @@ static int parse_rom_header(const module_host_api_v1 *host,
 /**
  * @brief Push parsed ROM information as a Lua table.
  */
-static void push_rom_info(lua_State *L, const module_host_api_v1 *host, const nes_rom_info_t *info)
+static void push_rom_info(lua_State *L, const module_host_api_v2 *host, const nes_rom_info_t *info)
 {
     host->lua.createtable(L, 0, 20);
     if (!info) {
@@ -515,7 +460,7 @@ static void push_rom_info(lua_State *L, const module_host_api_v1 *host, const ne
  * @brief Read an integer option from a Lua table.
  */
 static int read_table_integer(lua_State *L,
-                              const module_host_api_v1 *host,
+                              const module_host_api_v2 *host,
                               int table_index,
                               const char *key,
                               int64_t *out)
@@ -535,7 +480,7 @@ static int read_table_integer(lua_State *L,
  * @brief Read a boolean option from a Lua table.
  */
 static int read_table_boolean(lua_State *L,
-                              const module_host_api_v1 *host,
+                              const module_host_api_v2 *host,
                               int table_index,
                               const char *key,
                               int *out)
@@ -555,7 +500,7 @@ static int read_table_boolean(lua_State *L,
  * @brief Read a string option from a Lua table into a fixed buffer.
  */
 static int read_table_string(lua_State *L,
-                             const module_host_api_v1 *host,
+                             const module_host_api_v2 *host,
                              int table_index,
                              const char *key,
                              char *out,
@@ -610,7 +555,7 @@ static uint16_t clamp_transfer_rows_option(int64_t value)
 /**
  * @brief Apply Lua create/start options to the session.
  */
-static void apply_options(lua_State *L, const module_host_api_v1 *host, nes_session_t *session, int table_index)
+static void apply_options(lua_State *L, const module_host_api_v2 *host, nes_session_t *session, int table_index)
 {
     int64_t n = 0;
     int top = 0;
@@ -722,7 +667,7 @@ static void apply_options(lua_State *L, const module_host_api_v1 *host, nes_sess
  */
 static int session_load_rom(nes_session_t *session, const char *path)
 {
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     nes_rom_info_t info;
     char err[96];
 
@@ -819,7 +764,7 @@ static void session_sync_runtime(nes_session_t *session)
  */
 static void session_release_runtime(nes_session_t *session)
 {
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return;
     }
@@ -834,7 +779,7 @@ static void session_release_runtime(nes_session_t *session)
  */
 static int session_start(nes_session_t *session)
 {
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     nes_core_options_t options;
     char err[96];
 
@@ -960,7 +905,7 @@ static const char *state_name(nes_state_t state)
 /**
  * @brief Push a session status table.
  */
-static void push_session_info(lua_State *L, const module_host_api_v1 *host, nes_session_t *session)
+static void push_session_info(lua_State *L, const module_host_api_v2 *host, nes_session_t *session)
 {
     host->lua.createtable(L, 0, 46);
     if (!session) {
@@ -1031,7 +976,7 @@ static void push_session_info(lua_State *L, const module_host_api_v1 *host, nes_
 /**
  * @brief Return the path argument from either dot-call or colon-call style.
  */
-static const char *method_path_arg(lua_State *L, const module_host_api_v1 *host)
+static const char *method_path_arg(lua_State *L, const module_host_api_v2 *host)
 {
     if (host->lua.gettop(L) >= 2 && host->lua.istable(L, 1) && host->lua.isstring(L, 2)) {
         return host->lua.checkstring(L, 2);
@@ -1045,7 +990,7 @@ static const char *method_path_arg(lua_State *L, const module_host_api_v1 *host)
 static int l_read_header(lua_State *L)
 {
     nes_module_instance_t *inst = instance_from_lua(L);
-    const module_host_api_v1 *host = inst ? inst->host : s_host;
+    const module_host_api_v2 *host = inst ? inst->host : s_host;
     nes_rom_info_t info;
     char err[96];
     const char *path = NULL;
@@ -1068,7 +1013,7 @@ static int l_read_header(lua_State *L)
 static int l_module_info(lua_State *L)
 {
     nes_module_instance_t *inst = instance_from_lua(L);
-    const module_host_api_v1 *host = inst ? inst->host : s_host;
+    const module_host_api_v2 *host = inst ? inst->host : s_host;
     if (!inst || !host) {
         return push_error(L, host, "nes.info: instance missing");
     }
@@ -1085,7 +1030,7 @@ static int l_module_info(lua_State *L)
 static int l_emu_load(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     const char *path = NULL;
     if (!session || !host) {
         return push_error(L, host, "nes.load: session missing");
@@ -1104,7 +1049,7 @@ static int l_emu_load(lua_State *L)
 static int l_emu_start(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.start: session missing");
     }
@@ -1121,7 +1066,7 @@ static int l_emu_start(lua_State *L)
 static int l_emu_stop(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.stop: session missing");
     }
@@ -1138,7 +1083,7 @@ static int l_emu_stop(lua_State *L)
 static int l_emu_pause(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.pause: session missing");
     }
@@ -1158,7 +1103,7 @@ static int l_emu_pause(lua_State *L)
 static int l_emu_resume(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.resume: session missing");
     }
@@ -1178,7 +1123,7 @@ static int l_emu_resume(lua_State *L)
 static int l_emu_init(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     int argc = host ? host->lua.gettop(L) : 0;
     int arg = 1;
     int64_t level = 0;
@@ -1220,7 +1165,7 @@ static int l_emu_init(lua_State *L)
 static int l_emu_step(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     int argc = host ? host->lua.gettop(L) : 0;
     int arg = 1;
     int64_t frames = 1;
@@ -1264,7 +1209,7 @@ static int l_emu_step(lua_State *L)
 static int l_emu_reset(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.reset: session missing");
     }
@@ -1284,7 +1229,7 @@ static int l_emu_reset(lua_State *L)
 static int l_emu_info(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     if (!session || !host) {
         return push_error(L, host, "nes.info: session missing");
     }
@@ -1299,7 +1244,7 @@ static int l_emu_info(lua_State *L)
 static int l_emu_input(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     uint32_t mask = 0;
     uint32_t nes_mask = 0;
     if (!session || !host) {
@@ -1335,7 +1280,7 @@ static int l_emu_input(lua_State *L)
 static int l_emu_read_audio(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     int argc = host ? host->lua.gettop(L) : 0;
     int arg = 1;
     int64_t requested = 4096;
@@ -1393,7 +1338,7 @@ static int l_emu_read_audio(lua_State *L)
 static int l_emu_set_input_mask(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
     int argc = host ? host->lua.gettop(L) : 0;
     int arg = 1;
     int64_t raw = 0;
@@ -1425,7 +1370,7 @@ static int l_emu_set_input_mask(lua_State *L)
 static int l_emu_clear_input(lua_State *L)
 {
     nes_session_t *session = session_from_lua(L);
-    const module_host_api_v1 *host = session_host(session);
+    const module_host_api_v2 *host = session_host(session);
 
     if (!session || !host) {
         return push_error(L, host, "nes.clear_input: session missing");
@@ -1442,7 +1387,7 @@ static int l_emu_clear_input(lua_State *L)
 /**
  * @brief Push an emulator object table backed by the given session.
  */
-static void push_emu_object(lua_State *L, const module_host_api_v1 *host, nes_session_t *session)
+static void push_emu_object(lua_State *L, const module_host_api_v2 *host, nes_session_t *session)
 {
     host->lua.createtable(L, 0, 20);
     set_string_field(L, host, "VERSION", NES_VERSION);
@@ -1469,7 +1414,7 @@ static void push_emu_object(lua_State *L, const module_host_api_v1 *host, nes_se
 static int l_create(lua_State *L)
 {
     nes_module_instance_t *inst = instance_from_lua(L);
-    const module_host_api_v1 *host = inst ? inst->host : s_host;
+    const module_host_api_v2 *host = inst ? inst->host : s_host;
     nes_session_t *session = inst ? &inst->session : NULL;
     char rom_path[MODULE_PATH_MAX];
 
@@ -1510,7 +1455,8 @@ NES_MODULE_EXPORT const module_manifest_t *module_query_v1(void)
 /**
  * @brief Create one module instance for a Lua state.
  */
-NES_MODULE_EXPORT int32_t module_create_v1(const module_host_api_v1 *host,
+NES_MODULE_EXPORT int32_t module_create_v2(module_host_resolve_v2_fn resolve,
+                                           void *resolve_ctx,
                                            const module_open_info_t *info,
                                            void **out_instance)
 {
@@ -1520,15 +1466,11 @@ NES_MODULE_EXPORT int32_t module_create_v1(const module_host_api_v1 *host,
     }
 
     *out_instance = NULL;
-    if (!host) {
-        return MODULE_ERR_INVALID_ARG;
+    int32_t err = module_sdk_resolve_host_v2(resolve, resolve_ctx, &s_resolved_host);
+    if (err != MODULE_OK) {
+        return err;
     }
-    if (!host_abi_is_compatible(host)) {
-        log_host_abi_mismatch(host);
-        return MODULE_ERR_VERSION;
-    }
-
-    s_host = host;
+    const module_host_api_v2 *host = &s_resolved_host;
     inst = (nes_module_instance_t *)host->heap.calloc(1,
                                                       sizeof(nes_module_instance_t),
                                                       MODULE_HEAP_INTERNAL | MODULE_HEAP_8BIT);
@@ -1539,6 +1481,7 @@ NES_MODULE_EXPORT int32_t module_create_v1(const module_host_api_v1 *host,
         return MODULE_ERR_NO_MEMORY;
     }
 
+    s_host = host;
     inst->host = host;
     inst->created_ms = host->time.millis ? host->time.millis() : 0;
     copy_text(inst->path, sizeof(inst->path), info ? info->path : "");
@@ -1560,7 +1503,7 @@ NES_MODULE_EXPORT int32_t module_create_v1(const module_host_api_v1 *host,
 NES_MODULE_EXPORT int32_t module_luaopen_v1(void *instance, lua_State *L)
 {
     nes_module_instance_t *inst = (nes_module_instance_t *)instance;
-    const module_host_api_v1 *host = inst ? inst->host : s_host;
+    const module_host_api_v2 *host = inst ? inst->host : s_host;
     if (!inst || !host || !L) {
         return MODULE_ERR_INVALID_ARG;
     }
@@ -1591,7 +1534,7 @@ NES_MODULE_EXPORT int32_t module_luaopen_v1(void *instance, lua_State *L)
 NES_MODULE_EXPORT void module_destroy_v1(void *instance)
 {
     nes_module_instance_t *inst = (nes_module_instance_t *)instance;
-    const module_host_api_v1 *host = inst ? inst->host : s_host;
+    const module_host_api_v2 *host = inst ? inst->host : s_host;
     if (!inst || !host) {
         return;
     }

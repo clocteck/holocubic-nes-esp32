@@ -55,7 +55,7 @@ private:
     void setFailure(const char *text);
     void freeQueue();
 
-    const module_host_api_v1 *m_host = nullptr;
+    const module_host_api_v2 *m_host = nullptr;
     void *m_stream = nullptr;
     uint8_t *m_queue = nullptr;
     size_t m_queue_capacity = 0;
